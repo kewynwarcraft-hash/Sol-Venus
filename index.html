@@ -12,17 +12,24 @@
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <title>Sol &amp; Vênus — O Fragmento de Luz</title>
-  <link rel="stylesheet" href="style.css?v=1.4.8">
-  <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+  <link rel="stylesheet" href="style.css?v=1.5.1">
 </head>
 <body>
   <main class="page-shell">
     <header class="topline">
       <span class="project-mark">☼ &nbsp; PROJETO SOL &amp; VÊNUS</span>
-      <span class="build-mark">VERSÃO 1.4.8 · TENTAR NOVAMENTE</span><button id="music-toggle" class="music-toggle" type="button" aria-pressed="true">♫ MÚSICA: LIGADA</button>
+      <span class="build-mark">VERSÃO 1.5.1 · CARREGAMENTO MAIS ROBUSTO</span><button id="music-toggle" class="music-toggle" type="button" aria-pressed="true">♫ MÚSICA: LIGADA</button>
     </header>
     <section class="game-frame" aria-label="Jogo Sol e Vênus">
       <div id="game-container"></div><div id="game-ui-layer" class="game-ui-layer" aria-hidden="true"></div><button id="music-toggle-mobile" class="music-toggle-mobile" type="button" aria-label="Ligar ou desligar música" aria-pressed="true">♫</button>
+    </section>
+    <section id="startup-error" class="startup-error" role="alert" hidden>
+      <div class="startup-error-card">
+        <h2>Não foi possível iniciar o jogo</h2>
+        <p id="startup-error-message">O motor do jogo ou algum arquivo não carregou corretamente.</p>
+        <p class="startup-error-help">Confira sua conexão com a internet e se <code>index.html</code>, <code>js/game.js</code> e a pasta <code>assets</code> estão na raiz do repositório. Depois, atualize a página.</p>
+        <button id="startup-reload" type="button">TENTAR CARREGAR NOVAMENTE</button>
+      </div>
     </section>
     <footer class="help-line">
       <span>ESC abre a pausa · M liga/desliga a música · escolha um capítulo para testar</span>
@@ -38,12 +45,74 @@
     </div>
   </div>
   <script>
-    // Registra o manifesto quando o jogo estiver hospedado em HTTPS ou localhost.
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      // A instalação na tela inicial continua funcionando sem exigir modo offline.
-      // O jogo carrega Phaser 3.90 pelo CDN e, portanto, precisa de internet ao iniciar.
-    }
+    // Inicialização tolerante a falhas de CDN: tenta dois espelhos oficiais do pacote
+    // Phaser 3.90.0 e só então carrega o jogo. Isso evita uma tela preta silenciosa.
+    (() => {
+      const errorPanel = document.getElementById('startup-error');
+      const errorMessage = document.getElementById('startup-error-message');
+      const reloadButton = document.getElementById('startup-reload');
+      const showError = (message) => {
+        if (errorMessage) errorMessage.textContent = message;
+        if (errorPanel) errorPanel.hidden = false;
+      };
+      reloadButton?.addEventListener('click', () => window.location.reload());
+
+      window.addEventListener('error', (event) => {
+        const file = String(event.filename || '');
+        if (file.includes('/js/game.js') || file.includes('phaser')) {
+          showError(event.message || 'Ocorreu um erro ao iniciar o jogo.');
+        }
+      });
+      window.addEventListener('unhandledrejection', (event) => {
+        const reason = event.reason;
+        showError(reason && reason.message ? reason.message : 'O navegador interrompeu uma operação durante a inicialização.');
+      });
+
+      const loadScript = (src, timeoutMs = 12000) => new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        let settled = false;
+        const finish = (error) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          script.onload = null;
+          script.onerror = null;
+          if (error) { script.remove(); reject(error); }
+          else resolve();
+        };
+        const timer = window.setTimeout(() => finish(new Error('Tempo limite ao carregar ' + src)), timeoutMs);
+        script.src = src;
+        script.async = true;
+        script.onload = () => finish();
+        script.onerror = () => finish(new Error('Falha ao carregar ' + src));
+        document.head.appendChild(script);
+      });
+
+      (async () => {
+        const phaserSources = [
+          'https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js',
+          'https://unpkg.com/phaser@3.90.0/dist/phaser.min.js'
+        ];
+        let phaserLoaded = false;
+        let lastError = null;
+        for (const source of phaserSources) {
+          try {
+            await loadScript(source);
+            if (window.Phaser) { phaserLoaded = true; break; }
+            lastError = new Error('O arquivo carregou, mas o Phaser não foi disponibilizado.');
+          } catch (error) { lastError = error; }
+        }
+        if (!phaserLoaded) {
+          showError('Não foi possível carregar o Phaser 3.90.0 pelos CDNs. Verifique a conexão com a internet ou tente novamente. Detalhe: ' + (lastError?.message || 'CDN indisponível.'));
+          return;
+        }
+        try {
+          await loadScript('js/game.js?v=1.5.1');
+        } catch (error) {
+          showError('O motor carregou, mas o arquivo js/game.js não pôde ser aberto. Confirme que a pasta js está na raiz do repositório. Detalhe: ' + error.message);
+        }
+      })();
+    })();
   </script>
-  <script src="js/game.js?v=1.4.8"></script>
 </body>
 </html>

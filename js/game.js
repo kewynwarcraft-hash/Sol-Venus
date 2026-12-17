@@ -1,6 +1,6 @@
 /*
  * SOL & VÊNUS — O FRAGMENTO DE LUZ
- * Versão 1.4.8: botão Tentar Novamente usa interface HTML nativa e reinicia a fase de forma confiável.
+ * Versão 1.5.0: recuperação automática confiável; a mensagem de recuperação não possui botão nem ação de clique.
  *
  * Sol, Vênus e Bob usam atlases pixel art dedicados, com quadros alinhados em spritesheets 4×2.
  * A música de fundo é uma composição instrumental sintetizada para este projeto.
@@ -140,6 +140,57 @@ function hideGameOverlay(ownerScene = null) {
   root.dataset.owner = '';
 }
 
+// Quando a energia chega a zero, Sol recebe alguns instantes para recuperar o fôlego.
+// A mensagem é apenas narrativa: não há botão de retry nem reinício da fase.
+function showRecoveryMessage(scene, onRecovered, duration = 1650) {
+  if (!scene?.add || !scene?.events) return;
+
+  // A mensagem é somente visual: não é botão e não captura cliques.
+  // A recuperação usa um timer do navegador, independente do relógio/tween do Phaser,
+  // para não ficar presa caso a cena tenha seu Clock pausado por algum estado interno.
+  const modal = scene.add.container(0, 0).setDepth(160).setAlpha(0);
+  const shade = scene.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x080817, 0.42).setOrigin(0);
+  const frame = panel(scene, 74, 83, 332, 104, 0.97);
+  const title = scene.add.text(240, 108, 'A LUZ OSCILOU', {
+    fontFamily: 'Trebuchet MS, Verdana, sans-serif', fontSize: '13px', color: '#ffe0a0',
+    fontStyle: 'bold'
+  }).setOrigin(0.5);
+  const body = scene.add.text(240, 146, 'O fragmento precisa recuperar o fôlego.\nA jornada continua, no mesmo caminho.', {
+    fontFamily: 'Trebuchet MS, Verdana, sans-serif', fontSize: '10px', color: '#f7e9d1',
+    align: 'center', lineSpacing: 5, wordWrap: { width: 290 }
+  }).setOrigin(0.5);
+  modal.add([shade, frame, title, body]);
+  modal.setAlpha(1);
+
+  let completed = false;
+  let recoveryTimeout = null;
+  const finishRecovery = () => {
+    if (completed) return;
+    completed = true;
+    if (recoveryTimeout !== null) {
+      window.clearTimeout(recoveryTimeout);
+      recoveryTimeout = null;
+    }
+    scene._svRecoveryTimeout = null;
+    if (modal.active) modal.destroy(true);
+    if (!scene._svRecoveryCancelled) onRecovered?.();
+  };
+
+  // O temporizador nativo não depende do Phaser Clock nem de uma animação.
+  recoveryTimeout = window.setTimeout(finishRecovery, Math.max(900, duration));
+  scene._svRecoveryTimeout = recoveryTimeout;
+  scene._svRecoveryCancelled = false;
+
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    scene._svRecoveryCancelled = true;
+    if (recoveryTimeout !== null) window.clearTimeout(recoveryTimeout);
+    recoveryTimeout = null;
+    scene._svRecoveryTimeout = null;
+    completed = true;
+    if (modal.active) modal.destroy(true);
+  });
+}
+
 function showChapterOverlay(scene) {
   const root = getGameOverlay();
   if (!root) return;
@@ -190,74 +241,6 @@ function resumePausedGameplay(scene) {
   const key = getSceneKey(scene);
   // ScenePlugin.resume() na própria cena pausada mantém o estado exato do jogo.
   scene.scene.resume(key);
-}
-
-function restartCurrentScene(scene) {
-  if (!scene || !scene.scene || scene._svRestartPending) return false;
-  scene._svRestartPending = true;
-  const sceneKey = getSceneKey(scene);
-  hideGameOverlay(scene);
-
-  if (typeof window !== 'undefined') {
-    window.__svNavigationInFlight = null;
-    window.__svGameOverlayState = null;
-  }
-
-  // Aguarda o evento de clique terminar antes de solicitar o restart ao Phaser.
-  // Assim o botão HTML não disputa o mesmo frame com os eventos de input do canvas.
-  const restart = () => {
-    try {
-      scene.scene.restart();
-    } catch (error) {
-      console.error('[Sol & Vênus] Restart da cena falhou; tentando pelo SceneManager:', error);
-      try {
-        gameInstance.scene.stop(sceneKey);
-        gameInstance.scene.start(sceneKey);
-      } catch (fallbackError) {
-        scene._svRestartPending = false;
-        console.error('[Sol & Vênus] Não foi possível reiniciar a fase:', fallbackError);
-      }
-    }
-  };
-
-  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(() => window.setTimeout(restart, 0));
-  } else {
-    setTimeout(restart, 0);
-  }
-  return true;
-}
-
-function showDefeatOverlay(scene) {
-  const root = getGameOverlay();
-  if (!root) return false;
-  root.dataset.owner = getSceneKey(scene);
-  if (typeof window !== 'undefined') {
-    window.__svGameOverlayState = { mode: 'defeat', ownerScene: scene };
-  }
-  root.innerHTML = `
-    <div class="sv-overlay-backdrop sv-defeat-backdrop">
-      <section class="sv-overlay-panel sv-defeat-panel" role="dialog" aria-modal="true" aria-labelledby="sv-defeat-title">
-        <div class="sv-overlay-heading"><span class="sv-heading-flourish">☼</span><h2 id="sv-defeat-title">A luz oscilou</h2><span class="sv-heading-flourish">☼</span></div>
-        <p class="sv-overlay-subtitle">O fragmento precisa recuperar o fôlego.<br>Tente novamente, com calma.</p>
-        <div class="sv-defeat-actions">
-          <button class="sv-ui-button sv-primary-button" type="button" data-action="retry">↻ TENTAR NOVAMENTE</button>
-        </div>
-      </section>
-    </div>`;
-  root.classList.add('is-visible');
-  root.setAttribute('aria-hidden', 'false');
-
-  const retryButton = root.querySelector('[data-action="retry"]');
-  retryButton?.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    restartCurrentScene(scene);
-  }, { once: true });
-
-  // Se a fase for reiniciada por outra ação, a camada de derrota não pode ficar presa.
-  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => hideGameOverlay(scene));
-  return true;
 }
 
 function showPauseOverlay(scene) {
@@ -364,7 +347,7 @@ function addSceneMenuButton(scene) {
 // Abre a pausa sem destruir o estado da fase. O jogador pode continuar,
 // escolher outro capítulo ou retornar ao menu principal.
 function openPauseMenu(scene) {
-  if (!scene || !scene.scene) return;
+  if (!scene || !scene.scene || scene._recovering) return;
   const key = getSceneKey(scene);
   const overlayState = typeof window !== 'undefined' ? window.__svGameOverlayState : null;
   if (overlayState) return;
@@ -1047,6 +1030,7 @@ class FirstStageScene extends Phaser.Scene {
   create() {
     this._svRestartPending = false;
     this._defeatShown = false;
+    this._recovering = false;
     this.mode = 'trail'; // trail -> memory
     this.player = {
       x: 58, y: 174, speed: 82, facing: 1, backFacing: false, hp: 3,
@@ -1826,22 +1810,29 @@ class FirstStageScene extends Phaser.Scene {
   }
 
   showDefeat() {
-    if (this.dialogueOpen || this._defeatShown) return;
+    if (this.dialogueOpen || this._defeatShown || this._recovering) return;
     this.dialogueOpen = true;
     this._defeatShown = true;
-    // O botão é HTML nativo, como os botões de capítulos e pausa.
-    // Isso torna o retry confiável com mouse, trackpad e toque em iOS/Android.
-    if (!showDefeatOverlay(this)) {
-      // Fallback visual caso a camada HTML não esteja disponível.
-      const modal = this.add.container(0, 0).setDepth(35);
-      const shade = this.add.rectangle(240, 135, 480, 270, 0x080817, 0.76);
-      const frame = panel(this, 70, 77, 340, 116, 0.98);
-      const title = this.add.text(240, 101, 'A LUZ OSCILOU', { fontFamily: 'Trebuchet MS, Verdana, sans-serif', fontSize: '13px', color: '#ffe0a0' }).setOrigin(0.5);
-      const body = this.add.text(240, 133, 'O fragmento precisa recuperar o fôlego.\nTente novamente, com calma.', { fontFamily: 'Trebuchet MS, Verdana, sans-serif', fontSize: '10px', color: '#f7e9d1', align: 'center', lineSpacing: 5 }).setOrigin(0.5);
-      const retry = this.add.text(240, 171, 'TENTAR NOVAMENTE', { fontFamily: 'Trebuchet MS, Verdana, sans-serif', fontSize: '10px', color: '#ffda91', backgroundColor: '#50383a', padding: { x: 9, y: 5 } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-      modal.add([shade, frame, title, body, retry]);
-      retry.on('pointerdown', () => restartCurrentScene(this));
-    }
+    this._recovering = true;
+
+    // Recupera a energia sem reiniciar a cena: posição, inimigos, objetivos,
+    // fragmentos e lembranças permanecem exatamente como estavam.
+    this.player.hp = 3;
+    this.player.invulnerable = 2.7;
+    this.player.moving = false;
+    this.lastDamage = 2.7;
+    this.touch = { left: false, right: false, up: false, down: false };
+    this.hpText?.setText(`LUZ  ${'♥ '.repeat(this.player.hp)}`);
+
+    showRecoveryMessage(this, () => {
+      // Em Trust mode a lista de projéteis é filtrada no mesmo frame da colisão;
+      // limpá-la também aqui garante que nenhum disparo antigo persiga Sol após voltar.
+      if (Array.isArray(this.trustProjectiles)) this.trustProjectiles = [];
+      this.dialogueOpen = false;
+      this._defeatShown = false;
+      this._recovering = false;
+      this.showToast('A luz voltou a pulsar. Você continua exatamente de onde parou.');
+    });
   }
 
   showToast(message) {
@@ -3263,11 +3254,12 @@ class FourthStageScene extends Phaser.Scene {
         this.player.brightness = Math.max(0.17, this.player.brightness - 0.008);
         this.showToast(`O pulso atingiu Sol. Energia restante: ${this.lives}.`);
         if (this.lives <= 0) {
+          // Restaura a vida exatamente onde Sol caiu. O confronto e os objetivos
+          // continuam; apenas os projéteis antigos são removidos durante a proteção.
           this.lives = 3;
-          this.player.x = 60;
-          this.player.y = 194;
+          this.invulnerable = 2.7;
           this.bullets = [];
-          this.showToast('Sol recuperou o equilíbrio. Tente outra vez — a jornada continua.');
+          this.showToast('A luz voltou a pulsar. O confronto continua.');
         }
         return false;
       }
@@ -3684,11 +3676,11 @@ class FifthStageScene extends Phaser.Scene {
         this.player.brightness = Math.max(0.08, this.player.brightness - 0.012);
         this.showToast(`O pulso atingiu Sol. Energia: ${this.lives}.`);
         if (this.lives <= 0) {
+          // Sol retoma o fôlego sem perder a posição, Bob ou o progresso do confronto.
           this.lives = 3;
-          this.player.x = 54;
-          this.player.y = 194;
+          this.invulnerable = 2.7;
           this.bullets = [];
-          this.showToast('Sol recupera o equilíbrio. A tentativa continua.');
+          this.showToast('A luz voltou a pulsar. O confronto continua.');
         }
         return false;
       }

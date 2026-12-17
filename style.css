@@ -313,3 +313,29 @@ body {
 @media (pointer: coarse) and (orientation: landscape) {
   .music-toggle-mobile { position:absolute; z-index:80; top:7px; right:44px; display:grid; place-items:center; width:30px; height:28px; border:1px solid rgba(245,210,138,.75); border-radius:7px; background:rgba(48,35,48,.92); color:#ffe8b8; font:700 15px/1 system-ui,sans-serif; cursor:pointer; touch-action:manipulation; }
 }
+
+
+/* Mensagem de diagnóstico: evita tela preta silenciosa quando CDN/arquivos falham. */
+.startup-error {
+  width: min(760px, 100%);
+  margin: 18px auto 0;
+  padding: 0 14px;
+}
+.startup-error[hidden] { display: none; }
+.startup-error-card {
+  border: 2px solid #d9ae70;
+  border-radius: 12px;
+  padding: 18px 20px;
+  color: #fff0d4;
+  background: linear-gradient(145deg, #46313f, #241d31);
+  box-shadow: 0 10px 32px rgba(0,0,0,.38);
+  font: 14px/1.5 'Trebuchet MS', Verdana, sans-serif;
+}
+.startup-error-card h2 { margin: 0 0 8px; color: #ffe0a0; font: 20px/1.2 Georgia, serif; }
+.startup-error-card p { margin: 8px 0; }
+.startup-error-card code { color: #ffe0a0; }
+.startup-error-card button {
+  margin-top: 8px; min-height: 42px; padding: 9px 16px;
+  border: 1px solid #e7bf7d; border-radius: 8px;
+  color: #fff2d7; background: #68464a; font-weight: 700; cursor: pointer;
+}
